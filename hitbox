@@ -1,194 +1,310 @@
 local P = game:GetService("Players")
-local R = game:GetService("RunService")
 local U = game:GetService("UserInputService")
 local T = game:GetService("TweenService")
-local CoreGui = game:GetService("CoreGui")
+local R = game:GetService("RunService")
 
 local L = P.LocalPlayer
+local parent = L:WaitForChild("PlayerGui")
 
-if _G.HB_CLEAN then
-    _G.HB_CLEAN()
+local old = parent:FindFirstChild("HB_GUI")
+if old then
+    old:Destroy()
 end
+
+-- =====================================
+-- SETTINGS
+-- =====================================
 
 local conns = {}
-local originals = {}
+local previews = {}
 
-local function C(s, f)
-    local c = s:Connect(f)
-    conns[#conns + 1] = c
-    return c
+-- Per-player state
+local espOn = {}        -- [Player] = true while ESP is on
+local espObjects = {}   -- [Player] = {highlight, billboard, label}
+local playerColors = {} -- [Player] = Color3 (nil = follow Colors tab)
+local selectedPlayer
+local selectPlayer
+
+local enabled = false
+local visible = true
+local uniform = true
+local outlined = false
+
+local size = 5
+local width = 5
+local height = 5
+local depth = 5
+local opacity = 25
+
+local DEFAULT_COLOR = Color3.fromRGB(255,40,40)
+local HB_COLOR = DEFAULT_COLOR
+
+local white = Color3.fromRGB(235,238,245)
+local black = Color3.new(0,0,0)
+local base = Color3.fromRGB(41,44,54)
+local red = Color3.fromRGB(230,68,68)
+local active = Color3.fromRGB(74,83,115)
+
+-- =====================================
+-- HELPERS
+-- =====================================
+
+local function C(signal,callback)
+    local connection = signal:Connect(callback)
+    table.insert(conns,connection)
+    return connection
 end
 
-local function restore()
-    for h, o in pairs(originals) do
-        if h and h.Parent then
-            h.Size = o[1]
-            h.Transparency = o[2]
-            h.Color = o[3]
-            h.CanCollide = o[4]
-            h.Massless = o[5]
-        end
+local function mk(class,properties,parent)
+    local obj = Instance.new(class)
+
+    for k,v in pairs(properties) do
+        obj[k] = v
     end
-    originals = {}
+
+    obj.Parent = parent
+    return obj
 end
 
-_G.HB_CLEAN = function()
-    for i = 1, #conns do
-        conns[i]:Disconnect()
-    end
-    conns = {}
-
-    restore()
-
-    local x = CoreGui:FindFirstChild("HB_GUI")
-    if x then
-        x:Destroy()
-    end
+local function round(obj,radius)
+    mk("UICorner",{
+        CornerRadius = UDim.new(0,radius)
+    },obj)
 end
 
-local function mk(t, p, par)
-    local o = Instance.new(t)
-    for k, v in pairs(p) do
-        o[k] = v
-    end
-    o.Parent = par
-    return o
-end
-
-local function round(o, r)
-    mk("UICorner", {
-        CornerRadius = UDim.new(0, r)
-    }, o)
-end
-
-local function tw(o, p)
+local function tw(obj,properties)
     T:Create(
-        o,
-        TweenInfo.new(.12, Enum.EasingStyle.Linear),
-        p
+        obj,
+        TweenInfo.new(0.12,Enum.EasingStyle.Linear),
+        properties
     ):Play()
 end
 
--- CoreGui
-local gui = mk("ScreenGui", {
-    Name = "HB_GUI",
-    ResetOnSpawn = false
-}, CoreGui)
-
-local main = mk("Frame", {
-    Size = UDim2.new(0, 260, 0, 150),
-    Position = UDim2.new(0, 16, .5, -75),
-    BackgroundColor3 = Color3.fromRGB(24, 25, 31),
-    BorderSizePixel = 0,
-    Active = true
-}, gui)
-
-round(main, 10)
-
--- Title
-local title = mk("Frame", {
-    Size = UDim2.new(1, 0, 0, 32),
-    BackgroundTransparency = 1
-}, main)
-
-mk("TextLabel", {
-    Size = UDim2.new(1, -10, 1, 0),
-    Position = UDim2.new(0, 8, 0, 0),
-    BackgroundTransparency = 1,
-    Font = Enum.Font.GothamBold,
-    TextSize = 14,
-    TextColor3 = Color3.fromRGB(235, 238, 245),
-    Text = "Hitbox Extender",
-    TextXAlignment = Enum.TextXAlignment.Left
-}, title)
-
-mk("Frame", {
-    Size = UDim2.new(1, -16, 0, 1),
-    Position = UDim2.new(0, 8, 0, 32),
-    BackgroundColor3 = Color3.fromRGB(58, 62, 75),
-    BorderSizePixel = 0
-}, main)
-
-local function row(y, t)
-    mk("TextLabel", {
-        Size = UDim2.new(1, -60, 0, 22),
-        Position = UDim2.new(0, 10, 0, y),
-        BackgroundTransparency = 1,
-        Font = Enum.Font.Gotham,
-        TextSize = 13,
-        TextColor3 = Color3.fromRGB(235, 238, 245),
-        Text = t,
-        TextXAlignment = Enum.TextXAlignment.Left
-    }, main)
-end
-
-local function switch(y, init, cb)
-    local onC = Color3.fromRGB(230, 68, 68)
-    local offC = Color3.fromRGB(84, 88, 102)
-
-    local b = mk("TextButton", {
-        Size = UDim2.new(0, 40, 0, 22),
-        Position = UDim2.new(1, -50, 0, y),
-        BackgroundColor3 = init and onC or offC,
-        Text = "",
-        AutoButtonColor = false
-    }, main)
-
-    round(b, 11)
-
-    local k = mk("Frame", {
-        Size = UDim2.new(0, 16, 0, 16),
-        Position = init
-            and UDim2.new(1, -19, .5, -8)
-            or UDim2.new(0, 3, .5, -8),
-        BackgroundColor3 = Color3.new(1, 1, 1)
-    }, b)
-
-    round(k, 8)
-
-    local s = init
-
-    C(b.MouseButton1Click, function()
-        s = not s
-
-        tw(b, {
-            BackgroundColor3 = s and onC or offC
-        })
-
-        tw(k, {
-            Position = s
-                and UDim2.new(1, -19, .5, -8)
-                or UDim2.new(0, 3, .5, -8)
-        })
-
-        cb(s)
-    end)
-end
-
--- Settings
-local enabled = false
-local visible = true
-local size = 5
-local HB_COLOR = Color3.fromRGB(255, 40, 40)
-
-local function store(h)
-    if originals[h] then
-        return
+local function restore()
+    for _,visual in pairs(previews) do
+        visual:Destroy()
     end
 
-    originals[h] = {
-        h.Size,
-        h.Transparency,
-        h.Color,
-        h.CanCollide,
-        h.Massless
-    }
+    table.clear(previews)
+end
+
+local function colorFor(p)
+    return playerColors[p] or HB_COLOR
+end
+
+local function removeESP(p)
+    local esp = espObjects[p]
+
+    if esp then
+        esp.highlight:Destroy()
+        esp.billboard:Destroy()
+        espObjects[p] = nil
+    end
+end
+
+-- =====================================
+-- GUI
+-- =====================================
+
+local gui = mk("ScreenGui",{
+    Name = "HB_GUI",
+    ResetOnSpawn = false,
+    Enabled = true,
+    DisplayOrder = 100,
+    IgnoreGuiInset = true
+},parent)
+
+local main = mk("Frame",{
+    Size = UDim2.fromOffset(280,440),
+    Position = UDim2.new(0,16,0.5,-220),
+    BackgroundColor3 = Color3.fromRGB(24,25,31),
+    BorderSizePixel = 0,
+    Active = true
+},gui)
+
+round(main,10)
+
+local function text(class,value,x,y,w,h,color,container)
+    local obj = mk(class,{
+        Text = value,
+        Position = UDim2.fromOffset(x,y),
+        Size = UDim2.fromOffset(w,h),
+        BackgroundColor3 = color or base,
+        BackgroundTransparency = color and 0 or 1,
+        BorderSizePixel = 0,
+        TextColor3 = white,
+        TextSize = 13,
+        Font = Enum.Font.Gotham
+    },container or main)
+
+    if color then
+        round(obj,6)
+    end
+
+    return obj
+end
+
+-- =====================================
+-- TITLE
+-- =====================================
+
+local title = text(
+    "TextLabel","Hitbox Preview v2",
+    8,0,160,32
+)
+
+title.Font = Enum.Font.GothamBold
+title.TextXAlignment = Enum.TextXAlignment.Left
+title.Active = true
+
+text("TextLabel","[K]",174,5,30,22)
+
+local unload = text(
+    "TextButton","Unload",
+    210,6,60,22,red
+)
+
+mk("Frame",{
+    Size = UDim2.new(1,-16,0,1),
+    Position = UDim2.fromOffset(8,35),
+    BackgroundColor3 = Color3.fromRGB(58,62,75),
+    BorderSizePixel = 0
+},main)
+
+-- =====================================
+-- NAVIGATION TABS
+-- =====================================
+
+local mainTab = text(
+    "TextButton","Main",
+    10,45,82,28,active
+)
+
+local playerTab = text(
+    "TextButton","Players (0)",
+    99,45,82,28,base
+)
+
+local colorTab = text(
+    "TextButton","Colors",
+    188,45,82,28,base
+)
+
+local function page(name)
+    return mk("Frame",{
+        Name = name,
+        Position = UDim2.fromOffset(10,85),
+        Size = UDim2.fromOffset(260,345),
+        BackgroundTransparency = 1,
+        Visible = false
+    },main)
+end
+
+local mainPage = page("MainPage")
+local playerPage = page("PlayerPage")
+local colorPage = page("ColorPage")
+
+-- =====================================
+-- MAIN PAGE
+-- =====================================
+
+local switches = {}
+
+local function row(y,value)
+    local label = text(
+        "TextLabel",value,
+        0,y,175,22,nil,mainPage
+    )
+
+    label.TextXAlignment = Enum.TextXAlignment.Left
+
+    return label
+end
+
+-- Animated switches
+
+local function switch(y,initial,callback,container)
+    local state = initial
+    local off = Color3.fromRGB(84,88,102)
+
+    local button = mk("TextButton",{
+        Size = UDim2.fromOffset(40,22),
+        Position = UDim2.new(1,-40,0,y),
+        BackgroundColor3 = state and red or off,
+        Text = "",
+        AutoButtonColor = false
+    },container or mainPage)
+
+    round(button,11)
+
+    local knob = mk("Frame",{
+        Size = UDim2.fromOffset(16,16),
+        Position = UDim2.fromOffset(
+            state and 21 or 3,3
+        ),
+        BackgroundColor3 = Color3.new(1,1,1),
+        BorderSizePixel = 0
+    },button)
+
+    round(knob,8)
+
+    local function set(value)
+        state = value
+
+        tw(button,{
+            BackgroundColor3 = state and red or off
+        })
+
+        tw(knob,{
+            Position = UDim2.fromOffset(
+                state and 21 or 3,3
+            )
+        })
+
+        callback(state)
+    end
+
+    C(button.Activated,function()
+        set(not state)
+    end)
+
+    return set
+end
+
+-- Number input helper
+
+local function numberBox(y,default,min,max,callback)
+    local input = text(
+        "TextBox",tostring(default),
+        180,y,80,24,base,mainPage
+    )
+
+    input.ClearTextOnFocus = false
+
+    local current = default
+
+    C(input.FocusLost,function()
+        local n = tonumber(input.Text)
+
+        if n and n == n then
+            current = math.clamp(n,min,max)
+        end
+
+        input.Text = tostring(current)
+        callback(current)
+    end)
+
+    return input,function(value)
+        current = value
+        input.Text = tostring(value)
+    end
 end
 
 -- Enable
-row(40, "Enable hitbox extender")
 
-switch(40, false, function(on)
+row(0,"Enable hitbox preview")
+
+switches.enable = switch(0,false,function(on)
     enabled = on
 
     if not on then
@@ -197,139 +313,1047 @@ switch(40, false, function(on)
 end)
 
 -- Visibility
-row(70, "Show box (25%)")
 
-switch(70, true, function(on)
+row(30,"Show box")
+
+switches.visible = switch(30,true,function(on)
     visible = on
 end)
 
--- Size 1-1000
-row(100, "Size (1-1000)")
+-- Uniform size
 
-local box = mk("TextBox", {
-    Size = UDim2.new(0, 78, 0, 24),
-    Position = UDim2.new(1, -90, 0, 98),
-    BackgroundColor3 = Color3.fromRGB(41, 44, 54),
-    Font = Enum.Font.Gotham,
-    TextSize = 13,
-    TextColor3 = Color3.fromRGB(235, 238, 245),
-    Text = "5",
-    ClearTextOnFocus = false
-}, main)
+row(60,"Uniform size")
 
-round(box, 6)
-
-C(box.FocusLost, function()
-    local n = tonumber(box.Text)
-
-    if n then
-        size = math.clamp(n, 1, 1000)
-    end
-
-    box.Text = tostring(size)
+switches.uniform = switch(60,true,function(on)
+    uniform = on
 end)
 
--- Hitbox Loop
-C(R.Heartbeat, function()
+-- Outline style
+
+row(90,"Outline style")
+
+switches.outline = switch(90,false,function(on)
+    outlined = on
+end)
+
+-- Size
+
+row(120,"Size (1-1000)")
+
+local sizeBox,setSize = numberBox(
+    120,5,1,1000,function(n)
+        size = n
+    end
+)
+
+-- Width
+
+row(150,"Width (X)")
+
+local widthBox,setWidth = numberBox(
+    150,5,1,1000,function(n)
+        width = n
+    end
+)
+
+-- Height
+
+row(180,"Height (Y)")
+
+local heightBox,setHeight = numberBox(
+    180,5,1,1000,function(n)
+        height = n
+    end
+)
+
+-- Depth
+
+row(210,"Depth (Z)")
+
+local depthBox,setDepth = numberBox(
+    210,5,1,1000,function(n)
+        depth = n
+    end
+)
+
+-- =====================================
+-- OPACITY SLIDER
+-- =====================================
+
+local opacityLabel = row(240,"Opacity: 25%")
+
+local slider = mk("Frame",{
+    Position = UDim2.fromOffset(0,268),
+    Size = UDim2.fromOffset(260,8),
+    BackgroundColor3 = base,
+    BorderSizePixel = 0,
+    Active = true
+},mainPage)
+
+round(slider,4)
+
+local fill = mk("Frame",{
+    Size = UDim2.fromScale(0.25,1),
+    BackgroundColor3 = red,
+    BorderSizePixel = 0
+},slider)
+
+round(fill,4)
+
+local sliderKnob = mk("Frame",{
+    Size = UDim2.fromOffset(14,14),
+    Position = UDim2.fromScale(0.25,0.5),
+    AnchorPoint = Vector2.new(0.5,0.5),
+    BackgroundColor3 = Color3.new(1,1,1),
+    BorderSizePixel = 0
+},slider)
+
+round(sliderKnob,7)
+
+local function setOpacity(value)
+    opacity = math.clamp(
+        math.floor(value+0.5),0,100
+    )
+
+    local fraction = opacity/100
+
+    opacityLabel.Text =
+        "Opacity: " .. opacity .. "%"
+
+    fill.Size = UDim2.fromScale(fraction,1)
+
+    sliderKnob.Position =
+        UDim2.fromScale(fraction,0.5)
+end
+
+-- Larger invisible slider interaction area
+
+local sliderInput = mk("Frame",{
+    Size = UDim2.new(1,0,0,24),
+    Position = UDim2.new(0,0,0.5,-12),
+    BackgroundTransparency = 1,
+    Active = true,
+    ZIndex = 5
+},slider)
+
+-- =====================================
+-- CURRENT COLOR
+-- =====================================
+
+row(288,"Current color")
+
+local mainColorPreview = mk("TextButton",{
+    Position = UDim2.fromOffset(180,288),
+    Size = UDim2.fromOffset(80,22),
+    BackgroundColor3 = HB_COLOR,
+    BorderSizePixel = 0,
+    Text = "",
+    AutoButtonColor = false
+},mainPage)
+
+round(mainColorPreview,5)
+
+-- =====================================
+-- RESET SETTINGS
+-- =====================================
+
+local resetSettings = text(
+    "TextButton","Reset Settings",
+    0,318,260,27,base,mainPage
+)
+
+local function updateInputs()
+    sizeBox.TextEditable = uniform
+    widthBox.TextEditable = not uniform
+    heightBox.TextEditable = not uniform
+    depthBox.TextEditable = not uniform
+
+    sizeBox.TextTransparency =
+        uniform and 0 or 0.5
+
+    widthBox.TextTransparency =
+        uniform and 0.5 or 0
+
+    heightBox.TextTransparency =
+        uniform and 0.5 or 0
+
+    depthBox.TextTransparency =
+        uniform and 0.5 or 0
+end
+
+C(resetSettings.Activated,function()
+    switches.enable(false)
+    switches.visible(true)
+    switches.uniform(true)
+    switches.outline(false)
+
+    size = 5
+    width = 5
+    height = 5
+    depth = 5
+
+    setSize(5)
+    setWidth(5)
+    setHeight(5)
+    setDepth(5)
+
+    setOpacity(25)
+    updateInputs()
+    restore()
+end)
+
+-- =====================================
+-- PLAYERS PAGE
+-- =====================================
+
+text(
+    "TextLabel","Click a player for ESP and color",
+    0,0,260,20,nil,playerPage
+)
+
+local list = mk("ScrollingFrame",{
+    Position = UDim2.fromOffset(0,24),
+    Size = UDim2.new(1,0,1,-24),
+    BackgroundColor3 = base,
+    BorderSizePixel = 0,
+    CanvasSize = UDim2.fromOffset(0,0),
+    AutomaticCanvasSize = Enum.AutomaticSize.Y,
+    ScrollingDirection = Enum.ScrollingDirection.Y,
+    ScrollBarThickness = 4
+},playerPage)
+
+round(list,6)
+
+mk("UIListLayout",{
+    SortOrder = Enum.SortOrder.Name,
+    Padding = UDim.new(0,2)
+},list)
+
+local entries = {}
+local count = 0
+
+local function addPlayer(p)
+    if entries[p] then return end
+
+    local name =
+        p.DisplayName .. " (@" .. p.Name .. ")"
+
+    if p == L then
+        name = "[You] " .. name
+    end
+
+    local entry = mk("TextButton",{
+        Name = p.Name:lower(),
+        Size = UDim2.new(1,-8,0,30),
+        BackgroundColor3 = active,
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        AutoButtonColor = false,
+        Text = "  " .. name,
+        TextColor3 = white,
+        Font = Enum.Font.Gotham,
+        TextSize = 12,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        TextTruncate = Enum.TextTruncate.AtEnd
+    },list)
+
+    round(entry,6)
+    entries[p] = entry
+
+    -- Click to open this player's options, click again to close
+
+    C(entry.Activated,function()
+        selectPlayer(selectedPlayer ~= p and p or nil)
+    end)
+
+    count = count + 1
+
+    playerTab.Text = "Players (" .. count .. ")"
+end
+
+C(P.PlayerAdded,addPlayer)
+
+C(P.PlayerRemoving,function(p)
+    if selectedPlayer == p then
+        selectPlayer(nil)
+    end
+
+    espOn[p] = nil
+    playerColors[p] = nil
+    removeESP(p)
+
+    if entries[p] then
+        entries[p]:Destroy()
+        entries[p] = nil
+
+        count = count - 1
+
+        playerTab.Text = "Players (" .. count .. ")"
+    end
+end)
+
+for _,p in ipairs(P:GetPlayers()) do
+    addPlayer(p)
+end
+
+-- =====================================
+-- COLORS PAGE
+-- =====================================
+
+local preview = mk("Frame",{
+    Position = UDim2.fromOffset(0,0),
+    Size = UDim2.fromOffset(100,28),
+    BackgroundColor3 = HB_COLOR,
+    BorderSizePixel = 0
+},colorPage)
+
+round(preview,6)
+
+local hex = text(
+    "TextBox","#FF2828",
+    110,0,150,28,base,colorPage
+)
+
+hex.ClearTextOnFocus = false
+
+-- Saturation and brightness area
+
+local field = mk("Frame",{
+    Position = UDim2.fromOffset(2,40),
+    Size = UDim2.fromOffset(216,245),
+    BackgroundColor3 = Color3.new(1,1,1),
+    BorderSizePixel = 0
+},colorPage)
+
+local gradient = mk("UIGradient",{},field)
+
+local shade = mk("Frame",{
+    Size = UDim2.fromScale(1,1),
+    BackgroundColor3 = black,
+    BorderSizePixel = 0,
+    Active = true
+},field)
+
+mk("UIGradient",{
+    Rotation = 90,
+    Transparency = NumberSequence.new(1,0)
+},shade)
+
+-- Rainbow hue slider
+
+local hue = mk("Frame",{
+    Position = UDim2.fromOffset(232,40),
+    Size = UDim2.fromOffset(26,245),
+    BackgroundColor3 = Color3.new(1,1,1),
+    BorderSizePixel = 0,
+    Active = true
+},colorPage)
+
+local rainbow = {}
+
+for i = 0,6 do
+    rainbow[i+1] = ColorSequenceKeypoint.new(
+        i/6,
+        Color3.fromHSV(i/6,1,1)
+    )
+end
+
+mk("UIGradient",{
+    Rotation = 90,
+    Color = ColorSequence.new(rainbow)
+},hue)
+
+-- Picker markers
+
+local function marker(parent,w,h)
+    local obj = mk("Frame",{
+        Size = UDim2.fromOffset(w,h),
+        AnchorPoint = Vector2.new(0.5,0.5),
+        BackgroundColor3 = Color3.new(1,1,1),
+        BorderSizePixel = 0,
+        ZIndex = 5
+    },parent)
+
+    round(obj,h/2)
+
+    mk("UIStroke",{
+        Color = black,
+        Thickness = 1.5
+    },obj)
+
+    return obj
+end
+
+local dot = marker(shade,12,12)
+local line = marker(hue,32,5)
+
+local h,s,v = HB_COLOR:ToHSV()
+
+-- Update color
+
+local function render()
+    HB_COLOR = Color3.fromHSV(h,s,v)
+
+    preview.BackgroundColor3 = HB_COLOR
+    mainColorPreview.BackgroundColor3 = HB_COLOR
+
+    hex.Text = "#" .. HB_COLOR:ToHex():upper()
+
+    gradient.Color = ColorSequence.new(
+        Color3.new(1,1,1),
+        Color3.fromHSV(h,1,1)
+    )
+
+    dot.Position = UDim2.fromScale(s,1-v)
+    line.Position = UDim2.fromScale(0.5,h)
+end
+
+-- HEX input
+
+C(hex.FocusLost,function()
+    local code = hex.Text:match(
+        "^%s*#?(%x%x%x%x%x%x)%s*$"
+    )
+
+    if code then
+        h,s,v = Color3.fromHex(code):ToHSV()
+    end
+
+    render()
+end)
+
+-- Reset color
+
+local resetColor = text(
+    "TextButton","Reset Color",
+    0,305,260,35,base,colorPage
+)
+
+-- =====================================
+-- SELECTED PLAYER OPTIONS
+-- =====================================
+
+local detail = mk("Frame",{
+    Position = UDim2.fromOffset(0,128),
+    Size = UDim2.fromOffset(260,217),
+    BackgroundTransparency = 1,
+    Visible = false
+},playerPage)
+
+local detailName = text(
+    "TextLabel","",
+    0,0,210,22,nil,detail
+)
+
+detailName.TextXAlignment = Enum.TextXAlignment.Left
+detailName.TextTruncate = Enum.TextTruncate.AtEnd
+
+local setEspSwitch = switch(0,false,function(on)
+    local p = selectedPlayer
+    if not p then return end
+
+    espOn[p] = on or nil
+
+    if not on then
+        removeESP(p)
+
+        if entries[p] then
+            entries[p].TextColor3 = white
+        end
+    end
+end,detail)
+
+local pPreview = mk("Frame",{
+    Position = UDim2.fromOffset(0,30),
+    Size = UDim2.fromOffset(60,24),
+    BorderSizePixel = 0
+},detail)
+
+round(pPreview,6)
+
+local pHex = text(
+    "TextBox","",
+    68,30,100,24,base,detail
+)
+
+pHex.ClearTextOnFocus = false
+
+local pReset = text(
+    "TextButton","Reset",
+    176,30,84,24,base,detail
+)
+
+local pField = mk("Frame",{
+    Position = UDim2.fromOffset(2,64),
+    Size = UDim2.fromOffset(216,146),
+    BackgroundColor3 = Color3.new(1,1,1),
+    BorderSizePixel = 0
+},detail)
+
+local pGradient = mk("UIGradient",{},pField)
+
+local pShade = mk("Frame",{
+    Size = UDim2.fromScale(1,1),
+    BackgroundColor3 = black,
+    BorderSizePixel = 0,
+    Active = true
+},pField)
+
+mk("UIGradient",{
+    Rotation = 90,
+    Transparency = NumberSequence.new(1,0)
+},pShade)
+
+local pHue = mk("Frame",{
+    Position = UDim2.fromOffset(232,64),
+    Size = UDim2.fromOffset(26,146),
+    BackgroundColor3 = Color3.new(1,1,1),
+    BorderSizePixel = 0,
+    Active = true
+},detail)
+
+mk("UIGradient",{
+    Rotation = 90,
+    Color = ColorSequence.new(rainbow)
+},pHue)
+
+local pDot = marker(pShade,12,12)
+local pLine = marker(pHue,32,5)
+
+local ph,ps,pv = h,s,v
+
+local function drawPlayerPicker()
+    local color = Color3.fromHSV(ph,ps,pv)
+
+    pPreview.BackgroundColor3 = color
+    pHex.Text = "#" .. color:ToHex():upper()
+
+    pGradient.Color = ColorSequence.new(
+        Color3.new(1,1,1),
+        Color3.fromHSV(ph,1,1)
+    )
+
+    pDot.Position = UDim2.fromScale(ps,1-pv)
+    pLine.Position = UDim2.fromScale(0.5,ph)
+end
+
+-- Load the selected player's saved color into the picker
+
+local function syncPlayerPicker()
+    if not selectedPlayer then return end
+
+    ph,ps,pv = colorFor(selectedPlayer):ToHSV()
+    drawPlayerPicker()
+end
+
+-- Save the picker's color to the selected player
+
+local function applyPlayerColor()
+    if not selectedPlayer then return end
+
+    playerColors[selectedPlayer] =
+        Color3.fromHSV(ph,ps,pv)
+
+    drawPlayerPicker()
+end
+
+C(pHex.FocusLost,function()
+    local code = pHex.Text:match(
+        "^%s*#?(%x%x%x%x%x%x)%s*$"
+    )
+
+    if code and selectedPlayer then
+        local color = Color3.fromHex(code)
+
+        -- Ignore a click in and out that changed nothing
+
+        if color:ToHex() ~= colorFor(selectedPlayer):ToHex() then
+            ph,ps,pv = color:ToHSV()
+            applyPlayerColor()
+            return
+        end
+    end
+
+    drawPlayerPicker()
+end)
+
+-- =====================================
+-- DRAGGING SYSTEM
+-- =====================================
+
+local target
+local pointer
+local origin
+local start
+
+local function stop()
+    target = nil
+    pointer = nil
+end
+
+selectPlayer = function(p)
+    stop()
+
+    if selectedPlayer and entries[selectedPlayer] then
+        entries[selectedPlayer].BackgroundTransparency = 1
+    end
+
+    selectedPlayer = p
+    detail.Visible = p ~= nil
+
+    list.Size = p
+        and UDim2.new(1,0,0,98)
+        or UDim2.new(1,0,1,-24)
+
+    if p then
+        entries[p].BackgroundTransparency = 0
+        detailName.Text = "ESP: " .. p.DisplayName
+
+        setEspSwitch(espOn[p] == true)
+        syncPlayerPicker()
+    end
+end
+
+C(pReset.Activated,function()
+    if not selectedPlayer then return end
+
+    stop()
+    playerColors[selectedPlayer] = nil
+    syncPlayerPicker()
+end)
+
+local function move(pos)
+    if not target then return end
+
+    -- Window dragging
+
+    if target == title then
+        main.Position = UDim2.new(
+            start.X.Scale,
+            start.X.Offset + pos.X-origin.X,
+            start.Y.Scale,
+            start.Y.Offset + pos.Y-origin.Y
+        )
+
+        return
+    end
+
+    -- Opacity slider
+
+    if target == sliderInput then
+        local sliderWidth = slider.AbsoluteSize.X
+
+        if sliderWidth > 0 then
+            local fraction = math.clamp(
+                (pos.X-slider.AbsolutePosition.X)
+                /sliderWidth,
+                0,1
+            )
+
+            setOpacity(fraction*100)
+        end
+
+        return
+    end
+
+    -- Color picker dragging
+
+    local a = target.AbsolutePosition
+    local b = target.AbsoluteSize
+
+    if b.X <= 0 or b.Y <= 0 then
+        return
+    end
+
+    local x = math.clamp(
+        (pos.X-a.X)/b.X,0,1
+    )
+
+    local y = math.clamp(
+        (pos.Y-a.Y)/b.Y,0,1
+    )
+
+    if target == pHue then
+        ph = y
+        applyPlayerColor()
+        return
+    elseif target == pShade then
+        ps = x
+        pv = 1-y
+        applyPlayerColor()
+        return
+    end
+
+    if target == hue then
+        h = y
+    else
+        s = x
+        v = 1-y
+    end
+
+    render()
+end
+
+local function bind(obj)
+    obj.Active = true
+
+    C(obj.InputBegan,function(i)
+        if pointer then return end
+
+        if i.UserInputType ==
+            Enum.UserInputType.MouseButton1
+            or i.UserInputType ==
+            Enum.UserInputType.Touch then
+
+            pointer = i
+            target = obj
+            origin = i.Position
+            start = main.Position
+
+            move(i.Position)
+        end
+    end)
+end
+
+bind(title)
+bind(shade)
+bind(hue)
+bind(pShade)
+bind(pHue)
+bind(sliderInput)
+
+C(U.InputChanged,function(i)
+    if not pointer then return end
+
+    if pointer.UserInputType ==
+        Enum.UserInputType.Touch then
+
+        if i ~= pointer then return end
+
+    elseif i.UserInputType ~=
+        Enum.UserInputType.MouseMovement then
+
+        return
+    end
+
+    move(i.Position)
+end)
+
+C(U.InputEnded,function(i)
+    if pointer and (
+        i == pointer or
+        (
+            pointer.UserInputType ==
+            Enum.UserInputType.MouseButton1
+            and i.UserInputType ==
+            Enum.UserInputType.MouseButton1
+        )
+    ) then
+        stop()
+    end
+end)
+
+C(U.WindowFocusReleased,stop)
+
+C(resetColor.Activated,function()
+    stop()
+
+    h,s,v = DEFAULT_COLOR:ToHSV()
+
+    render()
+end)
+
+-- =====================================
+-- TAB SWITCHING
+-- =====================================
+
+local function tab(selected)
+    stop()
+
+    -- Open a player's options right away so the controls are visible
+
+    if selected == "Players" and not selectedPlayer then
+        local first = L
+
+        for _,p in ipairs(P:GetPlayers()) do
+            if p ~= L and entries[p] then
+                first = p
+                break
+            end
+        end
+
+        if entries[first] then
+            selectPlayer(first)
+        end
+    end
+
+    syncPlayerPicker()
+
+    mainPage.Visible = selected == "Main"
+    playerPage.Visible = selected == "Players"
+    colorPage.Visible = selected == "Colors"
+
+    mainTab.BackgroundColor3 =
+        selected == "Main" and active or base
+
+    playerTab.BackgroundColor3 =
+        selected == "Players" and active or base
+
+    colorTab.BackgroundColor3 =
+        selected == "Colors" and active or base
+end
+
+C(mainTab.Activated,function()
+    tab("Main")
+end)
+
+C(playerTab.Activated,function()
+    tab("Players")
+end)
+
+C(colorTab.Activated,function()
+    tab("Colors")
+end)
+
+C(mainColorPreview.Activated,function()
+    tab("Colors")
+end)
+
+-- =====================================
+-- VISUAL PREVIEW SYSTEM
+-- =====================================
+
+C(R.Heartbeat,function()
+    updateInputs()
+
     if not enabled then
         return
     end
 
-    local s = Vector3.new(size, size, size)
-    local tp = visible and .75 or 1
+    local current = {}
 
-    for _, p in ipairs(P:GetPlayers()) do
+    local dimensions = uniform
+        and Vector3.new(size,size,size)
+        or Vector3.new(width,height,depth)
+
+    for _,p in ipairs(P:GetPlayers()) do
         if p ~= L then
-            local h = p.Character
-                and p.Character:FindFirstChild("HumanoidRootPart")
+            local root = p.Character
+                and p.Character:FindFirstChild(
+                    "HumanoidRootPart"
+                )
 
-            if h then
-                store(h)
+            if root then
+                current[root] = true
 
-                h.Size = s
-                h.CanCollide = false
-                h.Transparency = tp
-                h.Color = HB_COLOR
+                local visual = previews[root]
+
+                if not visual then
+                    local holder = mk("Part",{
+                        Name = "PreviewGeometry",
+                        Anchored = true,
+                        CanCollide = false,
+                        CanTouch = false,
+                        CanQuery = false,
+                        Transparency = 1,
+                        CastShadow = false
+                    },workspace)
+
+                    local solid = mk(
+                        "BoxHandleAdornment",{
+                            Adornee = holder,
+                            AlwaysOnTop = false,
+                            ZIndex = 0
+                        },holder
+                    )
+
+                    local outline = mk(
+                        "SelectionBox",{
+                            Adornee = holder,
+                            LineThickness = 0.03,
+                            SurfaceTransparency = 1
+                        },holder
+                    )
+
+                    visual = holder
+                    previews[root] = holder
+                end
+
+                visual.CFrame = root.CFrame
+                visual.Size = dimensions
+
+                local solid =
+                    visual:FindFirstChildOfClass(
+                        "BoxHandleAdornment"
+                    )
+
+                local outline =
+                    visual:FindFirstChildOfClass(
+                        "SelectionBox"
+                    )
+
+                solid.Size = dimensions
+                solid.Color3 = colorFor(p)
+                solid.Transparency = 1-opacity/100
+
+                solid.Visible =
+                    visible and not outlined
+
+                outline.Color3 = colorFor(p)
+                outline.Transparency = 1-opacity/100
+
+                outline.Visible =
+                    visible and outlined
             end
+        end
+    end
+
+    -- Remove old previews
+
+    for root,visual in pairs(previews) do
+        if not current[root] then
+            visual:Destroy()
+            previews[root] = nil
         end
     end
 end)
 
--- Dragging
-title.Active = true
+-- =====================================
+-- PLAYER ESP
+-- =====================================
 
-local dragging = false
-local dragStart
-local guiStart
+-- Kept in workspace so respawning doesn't clear it
 
-C(title.InputBegan, function(i)
-    if i.UserInputType == Enum.UserInputType.MouseButton1 then
-        dragging = true
-        dragStart = U:GetMouseLocation()
-        guiStart = main.AbsolutePosition
+local espFolder = mk("Folder",{
+    Name = "HB_ESP"
+},workspace)
+
+local function createESP(p)
+    local highlight = mk("Highlight",{
+        DepthMode = Enum.HighlightDepthMode.AlwaysOnTop,
+        FillTransparency = 0.6,
+        OutlineTransparency = 0
+    },espFolder)
+
+    local billboard = mk("BillboardGui",{
+        Size = UDim2.fromOffset(200,34),
+        StudsOffsetWorldSpace = Vector3.new(0,2.5,0),
+        AlwaysOnTop = true,
+        ResetOnSpawn = false
+    },espFolder)
+
+    local label = mk("TextLabel",{
+        Size = UDim2.fromScale(1,1),
+        BackgroundTransparency = 1,
+        Font = Enum.Font.GothamBold,
+        TextSize = 13,
+        TextStrokeTransparency = 0.4
+    },billboard)
+
+    local esp = {
+        highlight = highlight,
+        billboard = billboard,
+        label = label
+    }
+
+    espObjects[p] = esp
+    return esp
+end
+
+C(R.Heartbeat,function()
+    local myRoot = L.Character
+        and L.Character:FindFirstChild("HumanoidRootPart")
+
+    for p in pairs(espOn) do
+        local color = colorFor(p)
+        local character = p.Character
+
+        local root = character
+            and character:FindFirstChild("HumanoidRootPart")
+
+        if entries[p] then
+            entries[p].TextColor3 = color
+        end
+
+        if root then
+            local esp = espObjects[p] or createESP(p)
+
+            esp.highlight.Adornee = character
+            esp.highlight.FillColor = color
+            esp.highlight.OutlineColor = color
+
+            esp.billboard.Adornee =
+                character:FindFirstChild("Head") or root
+
+            esp.label.TextColor3 = color
+
+            local value = p.DisplayName
+
+            if myRoot and p ~= L then
+                local distance =
+                    (root.Position-myRoot.Position).Magnitude
+
+                value = value .. "\n"
+                    .. math.floor(distance+0.5) .. " studs"
+            end
+
+            esp.label.Text = value
+        else
+            -- Dead or not loaded: rebuilt when they respawn
+
+            removeESP(p)
+        end
     end
 end)
 
-C(U.InputChanged, function(i)
-    if dragging
-        and i.UserInputType == Enum.UserInputType.MouseMovement then
+-- =====================================
+-- K KEYBIND
+-- =====================================
 
-        local d = U:GetMouseLocation() - dragStart
-
-        main.Position = UDim2.new(
-            0,
-            guiStart.X + d.X,
-            0,
-            guiStart.Y + d.Y
-        )
-    end
-end)
-
-C(U.InputEnded, function(i)
-    if i.UserInputType == Enum.UserInputType.MouseButton1 then
-        dragging = false
-    end
-end)
-
--- K Keybind Indicator
-mk("TextLabel", {
-    Name = "KeybindIndicator",
-    Size = UDim2.new(0, 36, 0, 20),
-    Position = UDim2.new(1, -112, 0, 8),
-    BackgroundTransparency = 1,
-    Font = Enum.Font.GothamBold,
-    TextSize = 12,
-    TextColor3 = Color3.fromRGB(180, 185, 200),
-    Text = "[K]"
-}, main)
-
--- K Keybind Functionality
-C(U.InputBegan, function(input, processed)
+C(U.InputBegan,function(i,processed)
     if processed or U:GetFocusedTextBox() then
         return
     end
 
-    if input.KeyCode == Enum.KeyCode.K then
+    if i.KeyCode == Enum.KeyCode.K then
+        stop()
+
         main.Visible = not main.Visible
-        dragging = false
     end
 end)
 
--- Unload
-local unload = mk("TextButton", {
-    Size = UDim2.new(0, 60, 0, 20),
-    Position = UDim2.new(1, -70, 0, 8),
-    BackgroundColor3 = Color3.fromRGB(230, 68, 68),
-    Font = Enum.Font.GothamMedium,
-    TextSize = 11,
-    TextColor3 = Color3.new(1, 1, 1),
-    Text = "Unload"
-}, main)
+-- =====================================
+-- CLEANUP AND UNLOAD
+-- =====================================
 
-round(unload, 5)
+C(gui.Destroying,function()
+    enabled = false
 
-C(unload.MouseButton1Click, function()
-    if _G.HB_CLEAN then
-        _G.HB_CLEAN()
+    stop()
+    restore()
+
+    table.clear(espOn)
+    table.clear(espObjects)
+    espFolder:Destroy()
+
+    for _,connection in ipairs(conns) do
+        connection:Disconnect()
     end
+
+    table.clear(conns)
 end)
+
+C(unload.Activated,function()
+    gui:Destroy()
+end)
+
+-- =====================================
+-- INITIALIZE
+-- =====================================
+
+render()
+updateInputs()
+setOpacity(25)
+tab("Main")
+
+print("[Hitbox Preview] Loaded successfully")
