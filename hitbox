@@ -16,7 +16,7 @@ end
 -- =====================================
 
 local conns = {}
-local previews = {}
+local originals = {}
 
 -- Per-player state
 local espOn = {}        -- [Player] = true while ESP is on
@@ -80,12 +80,24 @@ local function tw(obj,properties)
     ):Play()
 end
 
-local function restore()
-    for _,visual in pairs(previews) do
-        visual:Destroy()
+local function restoreRoot(root)
+    local saved = originals[root]
+    if not saved then return end
+    originals[root] = nil
+    saved.outline:Destroy()
+    if root.Parent then
+        root.Size = saved.size
+        root.Transparency = saved.transparency
+        root.Color = saved.color
+        root.CanCollide = saved.canCollide
+        root.Massless = saved.massless
     end
+end
 
-    table.clear(previews)
+local function restore()
+    for root in pairs(originals) do
+        restoreRoot(root)
+    end
 end
 
 local function colorFor(p)
@@ -149,7 +161,7 @@ end
 -- =====================================
 
 local title = text(
-    "TextLabel","Hitbox Preview v2",
+    "TextLabel","Hitbox Extender v2",
     8,0,160,32
 )
 
@@ -302,7 +314,7 @@ end
 
 -- Enable
 
-row(0,"Enable hitbox preview")
+row(0,"Enable hitbox extender")
 
 switches.enable = switch(0,false,function(on)
     enabled = on
@@ -1120,100 +1132,65 @@ C(mainColorPreview.Activated,function()
 end)
 
 -- =====================================
--- VISUAL PREVIEW SYSTEM
+-- HITBOX EXTENDER
 -- =====================================
 
-C(R.Heartbeat,function()
-    updateInputs()
+local function store(root)
+    if not originals[root] then
+        originals[root] = {
+            size = root.Size,
+            transparency = root.Transparency,
+            color = root.Color,
+            canCollide = root.CanCollide,
+            massless = root.Massless,
+            outline = mk("SelectionBox",{
+                Adornee = root,
+                LineThickness = 0.03,
+                SurfaceTransparency = 1,
+                Visible = false
+            },root)
+        }
+    end
+    return originals[root]
+end
 
-    if not enabled then
+C(R.Heartbeat,function()
+    if not gui.Parent then
+        enabled = false
+        restore()
         return
     end
+    updateInputs()
+    if not enabled then return end
 
     local current = {}
-
     local dimensions = uniform
         and Vector3.new(size,size,size)
         or Vector3.new(width,height,depth)
+    local transparency = 1 - opacity/100
 
     for _,p in ipairs(P:GetPlayers()) do
         if p ~= L then
             local root = p.Character
-                and p.Character:FindFirstChild(
-                    "HumanoidRootPart"
-                )
-
-            if root then
+                and p.Character:FindFirstChild("HumanoidRootPart")
+            if root and root:IsA("BasePart") then
                 current[root] = true
+                local saved = store(root)
+                root.Size = dimensions
+                root.CanCollide = false
+                root.Color = colorFor(p)
+                root.Transparency = visible and not outlined and transparency or 1
 
-                local visual = previews[root]
-
-                if not visual then
-                    local holder = mk("Part",{
-                        Name = "PreviewGeometry",
-                        Anchored = true,
-                        CanCollide = false,
-                        CanTouch = false,
-                        CanQuery = false,
-                        Transparency = 1,
-                        CastShadow = false
-                    },workspace)
-
-                    local solid = mk(
-                        "BoxHandleAdornment",{
-                            Adornee = holder,
-                            AlwaysOnTop = false,
-                            ZIndex = 0
-                        },holder
-                    )
-
-                    local outline = mk(
-                        "SelectionBox",{
-                            Adornee = holder,
-                            LineThickness = 0.03,
-                            SurfaceTransparency = 1
-                        },holder
-                    )
-
-                    visual = holder
-                    previews[root] = holder
-                end
-
-                visual.CFrame = root.CFrame
-                visual.Size = dimensions
-
-                local solid =
-                    visual:FindFirstChildOfClass(
-                        "BoxHandleAdornment"
-                    )
-
-                local outline =
-                    visual:FindFirstChildOfClass(
-                        "SelectionBox"
-                    )
-
-                solid.Size = dimensions
-                solid.Color3 = colorFor(p)
-                solid.Transparency = 1-opacity/100
-
-                solid.Visible =
-                    visible and not outlined
-
-                outline.Color3 = colorFor(p)
-                outline.Transparency = 1-opacity/100
-
-                outline.Visible =
-                    visible and outlined
+                saved.outline.Color3 = root.Color
+                saved.outline.Transparency = transparency
+                saved.outline.Visible = visible and outlined
             end
         end
     end
 
-    -- Remove old previews
-
-    for root,visual in pairs(previews) do
+    for root in pairs(originals) do
         if not current[root] then
-            visual:Destroy()
-            previews[root] = nil
+            restoreRoot(root)
         end
     end
 end)
@@ -1356,4 +1333,4 @@ updateInputs()
 setOpacity(25)
 tab("Main")
 
-print("[Hitbox Preview] Loaded successfully")
+print("[Hitbox Extender] Loaded successfully")
